@@ -1,0 +1,57 @@
+name: Deploy site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Insert the Discord link
+        env:
+          # uses the secret called LINK if it exists, otherwise the variable called LINK
+          LINK: ${{ secrets.LINK || vars.LINK }}
+        run: |
+          mkdir -p _site
+          cp index.html _site/index.html
+          python3 - <<'PY'
+          import os, sys
+          link = os.environ.get("LINK", "").strip()
+          if not link.startswith("https://discord.com/api/webhooks/"):
+              sys.exit("LINK is missing or is not a Discord webhook link.")
+          path = "_site/index.html"
+          html = open(path, encoding="utf-8").read()
+          if "__DISCORD_WEBHOOK__" not in html:
+              sys.exit("index.html has no __DISCORD_WEBHOOK__ placeholder.")
+          open(path, "w", encoding="utf-8").write(html.replace("__DISCORD_WEBHOOK__", link))
+          print("Discord link inserted.")
+          PY
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
